@@ -311,7 +311,7 @@ const APP_URL = 'https://thtwgot-kh.github.io/maintenance-request/';
 const LIFF_ID = '2010789633-I8KJNM4H';
 /* บั๊มเลขนี้ทุกครั้งที่แก้ไข index.html — ใช้เทียบกับไฟล์ล่าสุดบนเซิร์ฟเวอร์เพื่อเตือนแท็บที่เปิดค้าง
    ไว้นานให้รีเฟรช ป้องกันปัญหาแท็บเก่ารันโค้ดที่ล้าสมัย (เช่น ลิงก์แจ้งเตือนที่ยังไม่มี deep link) */
-const APP_VERSION = '2026-07-24.2';
+const APP_VERSION = '2026-07-24.3';
 
 function apiUrl(params = {}){
   const url = new URL(API_URL);
@@ -359,7 +359,7 @@ async function authenticate(){
   state.myTechName = state.techIdentities[0] || '';
   state.authStatus = 'ok';
 }
-async function storeSet(key, val){
+async function storeSet(key, val, opts = {}){
   try{
     const res = await fetch(apiUrl(), {
       method:'POST',
@@ -367,6 +367,10 @@ async function storeSet(key, val){
       body: JSON.stringify({ spreadsheetId: SPREADSHEET_ID, key, value: JSON.stringify(val) })
     });
     if(!res.ok) throw new Error(`HTTP ${res.status}`);
+    if(opts.verify){
+      const saved = await storeGet(key);
+      if(JSON.stringify(saved) !== JSON.stringify(val)) throw new Error('saved value was not immediately readable');
+    }
     return true;
   }catch(e){ console.error('storage set failed', key, e); return false; }
 }
@@ -517,7 +521,7 @@ async function submitOrder(){
   const next = last + 1;
   state.counters[f.dept][yy] = next;
   const docNumber = String(next).padStart(3,'0') + '/' + yy;
-  if(!await storeSet('counters', state.counters)){ toast('บันทึกเลขที่เอกสารไปยัง Google Sheet ไม่สำเร็จ กรุณาลองใหม่', true); return; }
+  if(!await storeSet('counters', state.counters, { verify:true })){ toast('บันทึกเลขที่เอกสารไปยัง Google Sheet ไม่สำเร็จ กรุณาลองใหม่', true); return; }
 
   const id = uid();
   const order = {
@@ -528,9 +532,10 @@ async function submitOrder(){
     assignment: { technicians:[], assignedBy:'', assignedAt:'', startDate:'', endDate:'' },
     statusHistory: [{ status:'PENDING_FM', at: nowIso(), note:'สร้างใบแจ้งซ่อม โดย ' + f.requestedBy.trim() }],
   };
-  state.orders.unshift(order);
-  if(!await storeSet('orders', state.orders)){ toast('บันทึกใบแจ้งซ่อมไปยัง Google Sheet ไม่สำเร็จ กรุณาลองใหม่', true); return; }
-  if(f.photos.length && !await storeSet('photos:'+id, f.photos)){ toast('บันทึกรูปภาพไปยัง Google Sheet ไม่สำเร็จ กรุณาลองใหม่', true); return; }
+  const nextOrders = [order, ...state.orders];
+  if(!await storeSet('orders', nextOrders, { verify:true })){ toast('บันทึกใบแจ้งซ่อมไปยัง Google Sheet ไม่สำเร็จ กรุณาลองใหม่', true); return; }
+  state.orders = nextOrders;
+  if(f.photos.length && !await storeSet('photos:'+id, f.photos, { verify:true })){ toast('บันทึกรูปภาพไปยัง Google Sheet ไม่สำเร็จ กรุณาลองใหม่', true); return; }
 
   await pushNotification('fm', id, docNumber, `มีใบแจ้งซ่อมใหม่จากแผนก ${f.dept} รอการอนุมัติของท่าน`);
 
